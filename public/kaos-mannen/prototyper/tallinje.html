@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skiss: knuffa och sträck</title>
+<link rel="stylesheet" href="typsnitt/typsnitt.css">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; min-height: 100dvh; background: #0b0a14; color: #cfcbe0; font: 16px/1.4 Atkinson, system-ui, sans-serif;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 16px; }
+  .rad { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; min-height: 46px; }
+  #linje { width: min(96vw, 1100px); height: 350px; touch-action: none; border-radius: 12px; background: #14121f; }
+  #tal { font-size: 34px; font-variant-numeric: tabular-nums; min-height: 1.4em; }
+  .p { color: #ffb02e; } .z { color: #4fd8ff; } .g { color: #7be07b; }
+  button { font: inherit; color: inherit; background: #1d1a2e; border: 1px solid #3b3658; border-radius: 8px; padding: 10px 14px; cursor: pointer; }
+  button[aria-pressed=true] { background: #cfcbe0; color: #0b0a14; }
+  button:focus-visible, #linje:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #info { max-width: 66ch; text-align: center; min-height: 2.8em; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="rad">
+  <button data-lage="plus">1. Plus</button>
+  <button data-lage="ganger">2. Gånger</button>
+  <button data-lage="bada">3. Båda</button>
+</div>
+<p id="tal" aria-live="polite"></p>
+<canvas id="linje" tabindex="0" aria-label="Tallinje med pilar. Dra i spetsarna, eller använd piltangenterna."></canvas>
+<div class="rad">
+  <button id="ner">− 1</button><button id="upp">+ 1</button>
+  <button id="vand">gånger −1</button>
+  <button id="om">Börja om</button>
+</div>
+<p id="info"></p>
+
+<script>
+// ---- Inställningar att leka med ----
+const P_FARG = '#ffb02e', Z_FARG = '#4fd8ff', G_FARG = '#7be07b';   // talet är blått, knuffen orange, sträckningen grön
+const LIM = 10;                                    // linjen går från −10 till 10
+const FAST = 282;                                  // linjens höjd. Pilarna ligger som trappsteg ovanför, uppifrån och ner
+// a: talet, f: hur många steg (grön), g: stegen gångna med den blå pilen, p: knuffen
+const STEG = { plus: { a: 120, p: 205 }, ganger: { a: 60, f: 125, g: 215 }, bada: { a: 38, f: 88, g: 164, p: 226 } };
+
+const el = id => document.getElementById(id);
+const duk = el('linje'), g = duk.getContext('2d');
+let lage = 'plus';
+let nu = { a: 2, m: 1, p: 1 }, mal = { ...nu };    // a: talet man börjar med, m: gånger, p: knuffen
+let trog = 0.07, drar = null, andrad = true, forra = 0, d = 1, B = 1000, H = 300;
+
+const X = v => (v / LIM + 1) / 2 * (B - 60) + 30;       // tal till bildpunkt
+const V = x => ((x - 30) / (B - 60) * 2 - 1) * LIM;     // och tillbaka
+const tal = v => String(+Math.abs(v).toFixed(2)).replace('.', ',');
+const skriv = v => (v < -0.004 ? '−' : '') + tal(v);
+const parentes = v => v < -0.004 ? '(' + skriv(v) + ')' : skriv(v);
+const medTecken = v => (v < -0.004 ? '− ' : '+ ') + tal(v);
+
+function pil(v1, v2, y, f, txt, tjock, txtFarg = f) {
+  const x1 = X(v1), x2 = X(v2), l = Math.abs(x2 - x1), s = Math.sign(x2 - x1), h = Math.min(17, l);
+  g.strokeStyle = g.fillStyle = f; g.lineWidth = tjock;
+  if (l > 2) {
+    g.beginPath(); g.moveTo(x1, y); g.lineTo(x2 - s * h * 0.8, y); g.stroke();
+    g.beginPath(); g.moveTo(x2, y); g.lineTo(x2 - s * h, y - 9); g.lineTo(x2 - s * h, y + 9); g.fill();
+  }
+  g.beginPath(); g.arc(x1, y, 4, 0, 7); g.fill();
+  g.fillStyle = txtFarg; g.font = '700 22px Atkinson, system-ui'; g.fillText(txt, (x1 + x2) / 2, y - 14);
+}
+function lod(v, y1, y2) {                          // tunn streckad linje rakt ner till nästa steg
+  g.setLineDash([3, 5]); g.strokeStyle = '#ffffff70'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(v), y1); g.lineTo(X(v), y2); g.stroke(); g.setLineDash([]);
+}
+
+function rita() {
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, B, H); g.textAlign = 'center';
+  const { a, m, p } = nu, y = STEG[lage], gm = lage === 'plus' ? 1 : m, gp = lage === 'ganger' ? 0 : p, svar = a * gm + gp;
+  g.strokeStyle = '#8f8aa8'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, FAST); g.lineTo(B, FAST); g.stroke();
+  const glest = X(1) - X(0) < 26 ? 2 : 1;
+  for (let i = -LIM; i <= LIM; i++) {
+    g.strokeStyle = '#8f8aa8'; g.lineWidth = i ? 1.5 : 3; g.beginPath(); g.moveTo(X(i), FAST - 7); g.lineTo(X(i), FAST + 7); g.stroke();
+    if (i % glest === 0 && Math.abs(i - svar) > 0.6) { g.fillStyle = '#a5a0bd'; g.font = '16px Atkinson, system-ui'; g.fillText(skriv(i), X(i), FAST + 30); }
+  }
+  g.strokeStyle = '#ffffff25'; g.lineWidth = 1; g.beginPath(); g.moveTo(X(0), y.a - 20); g.lineTo(X(0), FAST); g.stroke();   // alla pilar börjar räknas från 0
+  // steg 1: talet
+  pil(0, a, y.a, Z_FARG, skriv(mal.a), 5);
+  let slut = a, sy = y.a;
+  // steg 2: den gröna pilen är så här många steg. Under den går vi samma steg, men varje steg är en blå pil.
+  if (y.g) {
+    const riktn = Math.sign(m) || 1, n = Math.abs(m), delar = [];
+    for (let i = 0; i < n - 0.01; i++) delar.push([i, Math.min(i + 1, n)]);
+    g.lineWidth = 1.5; g.strokeStyle = '#7be07b70';
+    for (const [, till] of delar) { g.beginPath(); g.moveTo(X(till * riktn), y.f + 10); g.lineTo(X(a * till * riktn), y.g - 9); g.stroke(); }
+    pil(0, m, y.f, G_FARG, '· ' + parentes(mal.m), 5);
+    g.fillStyle = '#0b0a14';
+    for (const [, till] of delar.slice(0, -1)) g.fillRect(X(till * riktn) - 1.5, y.f - 4, 3, 8);           // märken: 1, 2, 3 ...
+    for (const [fran, till] of delar) {
+      const hel = till - fran > 0.99, bred = Math.abs(X(a) - X(0)) > 34;
+      pil(a * fran * riktn, a * till * riktn, y.g, Z_FARG, '', 7);
+      if (hel && bred) { g.fillStyle = Z_FARG; g.font = '600 16px Atkinson, system-ui'; g.fillText(skriv(mal.a * riktn), X(a * (fran + till) / 2 * riktn), y.g + 24); }
+    }
+    slut = a * m; sy = y.g;
+  }
+  // steg 3: knuffen, från pilens spets
+  if (y.p) { lod(slut, sy + 8, y.p); pil(slut, slut + p, y.p, P_FARG, medTecken(mal.p), 5); slut += p; sy = y.p; }
+  lod(slut, sy + 8, FAST - 8);
+  g.beginPath(); g.arc(X(slut), FAST, 8, 0, 7); g.fillStyle = '#fff'; g.fill();
+  g.font = '700 24px Atkinson, system-ui'; const framme = ['a', 'm', 'p'].every(n => nu[n] === mal[n]);
+  g.fillText(skriv(framme ? slut : Math.round(slut * 10) / 10), X(slut), FAST + 34);
+}
+
+function text() {
+  const { a, m, p } = mal, ganger = lage !== 'plus', plus = lage !== 'ganger';
+  const html = `<span class="z">${skriv(a)}</span>` + (ganger ? ` <span class="g">· ${parentes(m)}</span>` : '') + (plus ? ` <span class="p">${medTecken(p)}</span>` : '') + ' = ' + skriv(a * (ganger ? m : 1) + (plus ? p : 0));
+  if (el('tal').innerHTML !== html) el('tal').innerHTML = html;
+}
+
+function bild(tid) {
+  const dt = Math.min((tid - forra) / 1000, 0.05); forra = tid;
+  const k = 1 - Math.exp(-dt / trog);
+  for (const n of ['a', 'm', 'p']) if (nu[n] !== mal[n]) {
+    nu[n] += (mal[n] - nu[n]) * k; if (Math.abs(mal[n] - nu[n]) < 1e-3) nu[n] = mal[n];
+    andrad = true;
+  }
+  if (andrad) { andrad = false; rita(); text(); }
+  requestAnimationFrame(bild);
+}
+
+// ---- Fingret: dra i en pilspets ----
+const magnet = v => Math.abs(v - Math.round(v)) < 0.2 ? Math.round(v) : Math.round(v * 10) / 10;   // fastnar lätt på hela tal
+const inom = (v, max) => Math.min(max, Math.max(-max, v));
+function satt(n, v, t = 0.07) {                    // håll allt kvar på linjen
+  const q = { ...mal, [n]: v }, gm = lage === 'plus' ? 1 : q.m;
+  if (n === 'a') q.a = inom(v, LIM / Math.max(1, Math.abs(gm)));
+  if (n === 'm') q.m = inom(v, Math.min(5, LIM / Math.max(0.1, Math.abs(q.a))));
+  if (lage !== 'ganger') q.p = Math.min(LIM - q.a * gm, Math.max(-LIM - q.a * gm, q.p));
+  mal = q; trog = t; andrad = true;
+}
+function spetsar() {
+  const y = STEG[lage], gm = lage === 'plus' ? 1 : nu.m, s = [{ n: 'a', x: X(nu.a), y: y.a }];
+  if (y.f) s.push({ n: 'm', x: X(nu.m), y: y.f });
+  if (y.p) s.push({ n: 'p', x: X(nu.a * gm + nu.p), y: y.p });
+  return s;
+}
+const narmast = e => spetsar().map(s => ({ ...s, l: Math.hypot(s.x - e.offsetX, (s.y - e.offsetY) * 1.3) })).sort((a, b) => a.l - b.l)[0];
+duk.addEventListener('pointerdown', e => {
+  const s = narmast(e); if (s.l > 60) return;
+  duk.setPointerCapture(e.pointerId); drar = s.n; valt = s.n;
+});
+duk.addEventListener('pointermove', e => {
+  if (!drar) { duk.style.cursor = narmast(e).l < 60 ? 'grab' : 'default'; return; }
+  const v = V(e.offsetX), gm = lage === 'plus' ? 1 : mal.m;
+  if (drar === 'a') satt('a', magnet(v));
+  if (drar === 'p') satt('p', magnet(v - mal.a * gm));
+  if (drar === 'm') satt('m', magnet(v));
+});
+for (const h of ['pointerup', 'pointercancel']) duk.addEventListener(h, () => { drar = null; });
+let valt = 'p';                                    // pilen som tangentbordet flyttar
+
+// ---- Knappar ----
+el('ner').onclick = () => satt('p', mal.p - 1, 0.18);
+el('upp').onclick = () => satt('p', mal.p + 1, 0.18);
+el('vand').onclick = () => satt('m', -mal.m, 0.45);   // långsamt, så att man hinner se pilen krympa och vändas
+el('om').onclick = () => byt(lage);
+duk.addEventListener('keydown', e => {
+  const s = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (s) { e.preventDefault(); satt(valt, mal[valt] + s, 0.18); }
+});
+const INFO = {
+  plus: '[Till dig] Dra i pilspetsarna. Blå = talet man börjar med. Orange = knuffen, som börjar där den blå slutar. Vita pricken = svaret.',
+  ganger: '[Till dig] Dra i den blå eller den gröna spetsen. Grön = hur många steg. Blå = hur långt varje steg är. Underst går man stegen. Dra grön förbi 0, så går man åt andra hållet.',
+  bada: '[Till dig] Uppifrån och ner: talet, gånger, knuffa. Det är hela maskinen från de senare kapitlen, fast på en linje.'
+};
+function byt(l) {
+  lage = l; mal = { plus: { a: 2, m: 1, p: 3 }, ganger: { a: 2, m: 3, p: 0 }, bada: { a: 2, m: 3, p: -1 } }[l];
+  trog = 0.2; valt = l === 'ganger' ? 'm' : 'p'; andrad = true;
+  document.querySelectorAll('[data-lage]').forEach(k => k.setAttribute('aria-pressed', k.dataset.lage === l));
+  el('ner').hidden = el('upp').hidden = l !== 'plus'; el('vand').hidden = l !== 'ganger';
+  el('info').textContent = INFO[l];
+}
+document.querySelectorAll('[data-lage]').forEach(k => k.onclick = () => byt(k.dataset.lage));
+new ResizeObserver(() => {
+  d = Math.min(devicePixelRatio || 1, 2); B = duk.clientWidth; H = duk.clientHeight;
+  duk.width = B * d; duk.height = H * d; andrad = true;
+}).observe(duk);
+byt('plus');
+for (const v of [400, 700]) document.fonts.load(v + ' 16px Atkinson').then(() => { andrad = true; });   // rita om när typsnittet har kommit
+requestAnimationFrame(bild);
+</script>
+</body>
+</html>

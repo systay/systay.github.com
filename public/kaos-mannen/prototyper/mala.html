@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skiss: maskinen på hela ytan</title>
+<link rel="stylesheet" href="typsnitt/typsnitt.css">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; min-height: 100dvh; background: #0b0a14; color: #cfcbe0; font: 16px/1.4 Atkinson, system-ui, sans-serif;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 14px; }
+  .rad { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  #mitten { display: flex; gap: 24px; align-items: flex-start; }
+  #plan { width: min(60vw, 100vh - 230px, 720px); aspect-ratio: 1; touch-action: none; cursor: grab; border-radius: 12px; background: #14121f; }
+  #sida { width: 330px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 6px; white-space: nowrap; font-weight: normal; }
+  th { color: #8f8aa8; border-bottom: 1px solid #3b3658; }
+  tr > :first-child { text-align: left; color: #8f8aa8; }
+  .z { color: #4fd8ff; } .c { color: #ffb02e; }
+  td.nu { background: #2b2744; border-radius: 6px; }
+  #svar { margin-top: 12px; min-height: 1.5em; display: flex; align-items: center; gap: 10px; }
+  #svar i { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #6a6490; display: inline-block; }
+  button { font: inherit; color: inherit; background: #1d1a2e; border: 1px solid #3b3658; border-radius: 8px; padding: 10px 14px; cursor: pointer; }
+  button[aria-pressed=true] { background: #cfcbe0; color: #0b0a14; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #info { max-width: 66ch; text-align: center; min-height: 2.8em; }
+  [hidden] { display: none !important; }
+  @media (orientation: portrait), (max-width: 820px) {
+    #mitten { flex-direction: column; align-items: center; } #plan { width: min(94vw, 52vh); } #sida { width: min(94vw, 360px); font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+<div class="rad" id="lagen">
+  <button data-lage="1">1. Ruta för ruta</button>
+  <button data-lage="2">2. Fler rutor</button>
+  <button data-lage="3">3. Ännu fler</button>
+</div>
+<div id="mitten">
+  <canvas id="plan" aria-label="Yta med en orange pil som går att dra, och en blå pil som börjar i 0."></canvas>
+  <div id="sida">
+    <table><thead><tr><th>varv</th><th>gånger sig själv</th><th class="c">+ knuff</th><th>längd</th></tr></thead><tbody id="rader"></tbody></table>
+    <p id="svar"><i id="farg"></i><span id="ord"></span></p>
+  </div>
+</div>
+<div class="rad">
+  <button id="ett">Ett varv</button><button id="kor">Kör</button><button id="om">Börja om</button>
+</div>
+<p id="info"></p>
+
+<script>
+// ---- Inställningar att leka med ----
+const TID = 2.4;                       // sekunder för första varvet. När man trycker Kör går det sedan fortare och fortare
+const MAX_VARV = 40, VARV = 150;
+const RUTOR = [0, 23, 75, 300];        // rutor per sida i de fyra lägena
+const HOPP = 14;                       // så många hopp visas innan en ruta som inte flyr räknas som kvar
+const LUGN_FART = 3.5;                 // hopp per sekund för den första rutan. Sedan ökar det
+const R = 2.15;                        // halva bredden på det man ser
+const Z_FARG = '#4fd8ff', C_FARG = '#ffb02e';
+
+function farg(n) {
+  if (n === null) return '#000';
+  const t = Math.log2(Math.max(n, 1)), u = Math.min(1, Math.max(0, (t - .3) / 2.3)), l = .35 + .65 * u * u * (3 - 2 * u);
+  return 'rgb(' + [.42, .62, .06].map(f => Math.round(255 * l * (.5 + .5 * Math.cos(6.28318 * (.36 * t + f))))) + ')';
+}
+// Maskinen: z gånger z, plus c. Ger null om punkten är fångad, annars hur snabbt den flydde.
+function flykt(z, c) {
+  let x = z.x, y = z.y;
+  for (let i = 0; i < VARV; i++) {
+    [x, y] = [x * x - y * y + c.x, 2 * x * y + c.y];
+    const l = x * x + y * y;
+    if (l > 256) return i + 3 - Math.log2(Math.log2(l) / 2);
+  }
+  return null;
+}
+
+const el = id => document.getElementById(id);
+const plan = el('plan'), g = plan.getContext('2d');
+const EN_PIL = location.hash !== '#rutor';      // mala.html visar en pil (kapitel 6), mala.html#rutor visar rutnäten (kapitel 7)
+const NOLL = { x: 0, y: 0 };         // vi börjar alltid här
+let c = { x: 0.5, y: 0.5 };          // knuffen
+let lage = 0, varv = 0, t = null, kor = false, forra = 0, andrad = true;   // t: hur långt in i varvet vi är, 0 till 1
+
+const langd = p => Math.hypot(p.x, p.y);
+const kvadrat = p => ({ x: p.x * p.x - p.y * p.y, y: 2 * p.x * p.y });
+const plus = (a, b) => ({ x: a.x + b.x, y: a.y + b.y });
+const mjuk = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v); };
+const till = p => ({ x: (p.x / R + 1) / 2 * plan.width, y: (1 - p.y / R) / 2 * plan.width });
+
+// Pilens väg under ett varv. Först vrids den till dubbla vinkeln och längden blir längd gånger längd, sedan knuffas den.
+function under(z, t, c) {
+  const a = mjuk(t / 0.55), b = mjuk((t - 0.6) / 0.4), l = langd(z) ** (1 + a), v = Math.atan2(z.y, z.x) * (1 + a);
+  return { x: l * Math.cos(v) + b * c.x, y: l * Math.sin(v) + b * c.y };
+}
+// Alla platser hittills: z efter 0, 1, 2 ... varv. Slutar när den har flytt.
+function bana(c, n) {
+  const p = [NOLL];
+  while (p.length <= n && langd(p[p.length - 1]) <= 2) p.push(plus(kvadrat(p[p.length - 1]), c));
+  return p;
+}
+
+// ---- Rutnätet: varje ruta är en egen knuff, och den är tom tills någon har räknat ut den. ----
+let svar = null, kladd = null, ko = [], koPlats = 0, klara = 0;   // svar: vilka rutor som är uträknade
+let aktiva = [], senaste = null, botten = null;                   // aktiva: rutor som räknas just nu
+const bildN = document.createElement('canvas');
+const mittI = (n, k) => ({ x: ((k % n + .5) / n * 2 - 1) * R, y: (1 - (Math.floor(k / n) + .5) / n * 2) * R });
+const knuffI = k => mittI(RUTOR[lage], k);      // en ruta är en knuff: pilen från 0 till rutans mitt
+const rutaVid = p => { const n = RUTOR[lage], i = Math.floor((p.x / R + 1) / 2 * n), j = Math.floor((1 - p.y / R) / 2 * n); return Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i)); };
+function nyttNat() {
+  const n = RUTOR[lage]; aktiva = []; senaste = null; klara = 0; koPlats = 0; skarp = 0;
+  if (!n) return;
+  bildN.width = bildN.height = n; svar = new Uint8Array(n * n); kladd = bildN.getContext('2d').createImageData(n, n);
+  const a = rutaVid(c), ai = a % n, aj = Math.floor(a / n);       // börja någonstans i kanten och gå utåt
+  const d = k => (k % n - ai) ** 2 + (Math.floor(k / n) - aj) ** 2;
+  ko = Array.from({ length: n * n }, (_, k) => k).sort((x, y) => d(x) - d(y));
+}
+function malaRuta(k) {
+  const n = flykt(NOLL, knuffI(k)), f = n === null ? [0, 0, 0] : farg(n).match(/\d+/g), q = 4 * k;
+  kladd.data[q] = f[0]; kladd.data[q + 1] = f[1]; kladd.data[q + 2] = f[2]; kladd.data[q + 3] = 255;
+}
+const visaRutor = () => bildN.getContext('2d').putImageData(kladd, 0, 0);
+function svara(k) { if (!svar[k]) { svar[k] = 1; klara++; } malaRuta(k); }
+function starta(k, fart) {
+  const v = knuffI(k), b = bana(v, HOPP), a = { k, c: v, bana: b, hopp: Math.max(1, b.length - 1), p: 0, fart, lugn: fart < 9 };
+  aktiva.push(a); if (a.lugn) senaste = a;
+}
+function nasta(fart) {
+  while (koPlats < ko.length && (svar[ko[koPlats]] || aktiva.some(a => a.lugn && a.k === ko[koPlats]))) koPlats++;
+  if (koPlats >= ko.length) return false;
+  starta(ko[koPlats++], fart); return true;
+}
+function rakna(dt) {                   // ett ögonblick av räknandet
+  if (kor) {
+    const samtidigt = lage === 1 ? 1 + Math.floor(Math.max(0, klara - 6) / 6) : lage === 2 ? 70 : 1200;
+    const fart = lage === 1 ? Math.min(12, LUGN_FART * 1.2 ** klara) : 30;
+    while (aktiva.length < Math.min(samtidigt, lage === 1 ? 16 : 1e9)) if (!nasta(fart)) break;
+    if (!aktiva.length) kor = false;
+  }
+  if (!aktiva.length) return;
+  let nytt = false;
+  for (const a of aktiva) { a.p += a.fart * (1 + 0.35 * Math.min(a.p, HOPP)) * dt; if (a.p >= a.hopp + (a.lugn ? 0.6 : 0)) { a.klar = nytt = true; svara(a.k); } }
+  if (nytt) { visaRutor(); aktiva = aktiva.filter(a => !a.klar); }
+  andrad = true;
+}
+
+function pil(g, a, b, f, e) {        // pil från a till b, med mörk kant så att den syns mot alla färger
+  const l = Math.hypot(b.x - a.x, b.y - a.y); if (l < 3 * e) return;
+  const x = (b.x - a.x) / l, y = (b.y - a.y) / l, h = Math.min(15 * e, l * 0.6), w = h * 0.5;
+  const skaft = { x: b.x - x * h * 0.8, y: b.y - y * h * 0.8 };
+  g.lineJoin = 'round';
+  for (const [kant, farg] of [[4 * e, '#0b0a14'], [0, f]]) {
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(skaft.x, skaft.y);
+    g.lineWidth = 4 * e + kant; g.strokeStyle = farg; g.stroke();
+    g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(b.x - x * h - y * w, b.y - y * h + x * w); g.lineTo(b.x - x * h + y * w, b.y - y * h - x * w); g.closePath();
+    if (kant) { g.lineWidth = kant; g.stroke(); }
+    g.fillStyle = farg; g.fill();
+  }
+}
+
+function rita() {
+  const b = plan.width, e = b / 640, o = till({ x: 0, y: 0 });
+  g.clearRect(0, 0, b, b);
+  const n = RUTOR[lage];
+  if (n) {
+    g.fillStyle = '#2f2a4a'; g.fillRect(0, 0, b, b);      // tom ruta: ingen har räknat än
+    g.imageSmoothingEnabled = false; if (botten) g.drawImage(botten, 0, 0, b, b); g.drawImage(bildN, 0, 0, b, b);
+    if (lage === 3 && skarp) { g.globalAlpha = skarp; g.imageSmoothingEnabled = true; g.drawImage(facit, 0, 0, b, b); g.globalAlpha = 1; }
+    if (n < 40) { g.strokeStyle = '#14121f'; g.lineWidth = e; g.beginPath(); for (let i = 1; i < n; i++) { g.moveTo(i * b / n, 0); g.lineTo(i * b / n, b); g.moveTo(0, i * b / n); g.lineTo(b, i * b / n); } g.stroke(); }
+  }
+  // axlar och gränsen 2. De bleknar bort när bilden är klar
+  g.globalAlpha = lage === 3 ? 1 - skarp : 1;
+  g.strokeStyle = '#ffffff30'; g.lineWidth = e; g.beginPath(); g.moveTo(0, o.y); g.lineTo(b, o.y); g.moveTo(o.x, 0); g.lineTo(o.x, b); g.stroke();
+  g.beginPath(); g.arc(o.x, o.y, 2 / R * b / 2, 0, 7); g.setLineDash([6 * e, 8 * e]); g.lineWidth = 1.5 * e; g.strokeStyle = '#ffffff90'; g.stroke(); g.setLineDash([]);
+  g.font = 15 * e + 'px Atkinson, system-ui'; g.fillStyle = '#b5b0cc'; g.textAlign = 'center';
+  if (lage < 2) for (const [txt, x, y] of [['1', 1, 0], ['−1', -1, 0], ['i', 0, 1], ['−i', 0, -1]]) {
+    const p = till({ x, y }); g.fillRect(p.x - 1.5 * e, p.y - 1.5 * e, 3 * e, 3 * e); g.fillText(txt, p.x + (x ? 0 : 14 * e), p.y + (x ? 19 * e : 5 * e));
+  }
+  if (n) { ritaAktiva(b, e, o); ring(e, o); g.globalAlpha = 1; return; }
+
+  const h = bana(c, varv), z = h[h.length - 1], s = till(c), flytt = langd(z) > 2;
+  g.beginPath(); h.map(till).forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = '#4fd8ff70'; g.lineWidth = 1.5 * e; g.stroke();
+  for (const p of h.map(till)) { g.beginPath(); g.arc(p.x, p.y, 4 * e, 0, 7); g.fillStyle = Z_FARG; g.fill(); }
+  pil(g, o, s, C_FARG, e);
+  if (t !== null && t > 0.55 && varv) { const k = kvadrat(z); pil(g, till(k), till(plus(k, c)), C_FARG, e); }   // samma knuff, nu vid den blå pilens spets
+  pil(g, o, till(t === null ? z : under(z, t, c)), Z_FARG, e);
+  // ringen i spetsen är knuffens handtag. När svaret är klart får platsen sin färg
+  g.beginPath(); g.arc(s.x, s.y, 12 * e, 0, 7); if (flytt || varv >= MAX_VARV) { g.fillStyle = farg(flykt(NOLL, c)); g.fill(); } g.lineWidth = 3 * e; g.strokeStyle = C_FARG; g.stroke();
+  ring(e, o);
+}
+function ring(e, o) { for (const [b, f] of [[6, '#0b0a14'], [3, '#fff']]) { g.beginPath(); g.arc(o.x, o.y, 9 * e, 0, 7); g.lineWidth = b * e; g.strokeStyle = f; g.stroke(); } }   // starten, samma ring som i hooken
+
+function ritaAktiva(b, e, o) {
+  const w = b / RUTOR[lage];
+  for (const a of aktiva.slice(0, 60)) {          // spåret av varje ruta som räknas just nu
+    const i = Math.min(a.bana.length - 1, Math.floor(a.p)), z = a.bana[i], s = till(a.c);
+    const nu = i < a.bana.length - 1 ? under(z, a.p - i, a.c) : z, q = till(nu);
+    g.beginPath(); a.bana.slice(0, i + 1).map(till).forEach((p, j) => j ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y));
+    g.lineTo(q.x, q.y); g.lineWidth = (a.lugn ? 2 : 1.2) * e; g.strokeStyle = a.lugn ? Z_FARG : '#ffffffa0'; g.stroke();
+    if (a.lugn) pil(g, o, s, C_FARG, e);
+    g.lineWidth = 2 * e; g.strokeStyle = C_FARG; const m = Math.max(w, 5 * e); g.strokeRect(s.x - m / 2, s.y - m / 2, m, m);   // rutan dit knuffen pekar
+    if (a.lugn) pil(g, o, q, Z_FARG, e); else { g.beginPath(); g.arc(q.x, q.y, 2.6 * e, 0, 7); g.fillStyle = '#fff'; g.fill(); }
+  }
+}
+
+const tal = v => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2).replace('.', ',').replace('-', '−');
+const skriv = p => tal(p.x) + (p.y < -0.005 ? ' − ' : ' + ') + tal(Math.abs(p.y)) + 'i';
+function tabellRuta() {                  // uträkningen för den senaste lugna rutan, sedan bara en räknare
+  const n = RUTOR[lage] ** 2, a = senaste;
+  let html = '';
+  if (a && (!kor || a.fart < 9)) {
+    const i = Math.min(a.bana.length - 1, Math.floor(a.p));
+    html = a.bana.slice(0, i + 1).map((z, j) => `<tr><td>${j || 'start'}</td><td>${j ? skriv(kvadrat(a.bana[j - 1])) : ''}</td><td class="z">${skriv(z)}</td><td>${tal(langd(z))}</td></tr>`).slice(-9).join('');
+  }
+  if (html !== tabell.sist) el('rader').innerHTML = tabell.sist = html;
+  el('svar').style.visibility = 'visible'; el('farg').style.display = 'none';
+  el('ord').textContent = `${klara.toLocaleString('sv')} av ${n.toLocaleString('sv')} rutor uträknade`;
+  el('ett').hidden = lage > 1; el('ett').textContent = 'En ruta till';
+  el('ett').disabled = el('kor').disabled = klara >= n;
+  el('kor').textContent = kor ? 'Pausa' : 'Kör';
+}
+function tabell() {
+  if (lage) return tabellRuta();
+  el('farg').style.display = ''; el('ett').hidden = false; el('ett').textContent = 'Ett varv';
+  const h = bana(c, varv), z = h[h.length - 1], rader = ['<tr><td>start</td><td></td><td class="z">0</td><td>0</td></tr>'];
+  for (let i = 1; i < h.length; i++) rader.push(`<tr><td>${i}</td><td>${skriv(kvadrat(h[i - 1]))}</td><td class="z">${skriv(h[i])}</td><td>${tal(langd(h[i]))}</td></tr>`);
+  if (t !== null && langd(z) <= 2) rader.push(`<tr><td>${h.length}</td><td class="${t <= 0.57 ? 'nu' : ''}">${skriv(kvadrat(z))}</td><td class="z nu" style="visibility:${t > 0.57 ? 'visible' : 'hidden'}">${skriv(plus(kvadrat(z), c))}</td><td></td></tr>`);
+  const html = rader.slice(-9).join('');
+  if (html !== tabell.sist) el('rader').innerHTML = tabell.sist = html;
+  const ute = langd(z) > 2, klar = ute || varv >= MAX_VARV;
+  el('svar').style.visibility = klar ? 'visible' : 'hidden';
+  el('farg').style.background = ute ? farg(flykt(NOLL, c)) : '#000';
+  el('ord').textContent = ute ? `Längre bort än 2 efter ${h.length - 1} varv. Flydde.` : `Kvar efter ${MAX_VARV} varv.`;
+  el('ett').disabled = el('kor').disabled = slut();
+  el('kor').textContent = kor ? 'Pausa' : 'Kör';
+}
+const slut = () => varv >= MAX_VARV || (lage === 0 && langd(bana(c, varv).pop()) > 2);
+
+function bild(tid) {
+  const dt = Math.min((tid - forra) / 1000, 0.05); forra = tid;
+  if (t !== null) {
+    t += dt / (kor ? Math.max(0.2, TID * 0.75 ** varv) : TID);
+    if (t >= 1) { t = null; varv++; if (slut()) kor = false; }
+    andrad = true;
+  }
+  if (lage) rakna(dt);
+  if (lage === 3 && klara === RUTOR[3] ** 2 && skarp < 1) { if (!skarp) ritaFacit(); skarp = Math.min(1, skarp + dt / 1.5); andrad = true; }
+  if (!lage && t === null && kor) { t = 0; andrad = true; }
+  if (andrad) { andrad = false; rita(); tabell(); }
+  requestAnimationFrame(bild);
+}
+
+// ---- Slutbilden: när alla rutor är klara tonar samma bild in, helt skarp ----
+const GLSL_FARG = `
+vec3 farg(float n) {
+  float t = log2(max(n, 1.));
+  vec3 f = .5 + .5 * cos(6.28318 * (.36 * t + vec3(.42, .62, .06)));
+  return f * (.35 + .65 * smoothstep(.3, 2.6, t));
+}`;
+const facit = document.createElement('canvas');
+let skarp = 0;
+function ritaFacit() {
+  const gl = facit.getContext('webgl', { antialias: false, preserveDrawingBuffer: true }); if (!gl) return;
+  facit.width = facit.height = plan.width;
+  const prog = gl.createProgram();
+  for (const [typ, kod] of [[gl.VERTEX_SHADER, 'attribute vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }'], [gl.FRAGMENT_SHADER, `
+  precision highp float;
+  uniform vec2 storlek, mitt; uniform float skala;
+  ${GLSL_FARG}
+  vec3 punkt(vec2 c) {
+    vec2 z = vec2(0.);
+    for (int i = 0; i < ${VARV}; i++) { z = vec2(z.x*z.x - z.y*z.y, 2.*z.x*z.y) + c; float l = dot(z, z); if (l > 256.) return farg(float(i) + 3. - log2(log2(l) * .5)); }
+    return vec3(0.);
+  }
+  void main() {
+    vec3 s = vec3(0.);
+    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) s += punkt(mitt + (gl_FragCoord.xy + vec2(float(i), float(j)) * .5 - .25 - .5 * storlek) / skala);
+    gl_FragColor = vec4(s / 4., 1.);
+  }`]]) {
+    const s = gl.createShader(typ); gl.shaderSource(s, kod); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+    gl.attachShader(prog, s);
+  }
+  gl.bindAttribLocation(prog, 0, 'p'); gl.linkProgram(prog); gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.viewport(0, 0, facit.width, facit.width); gl.uniform2f(gl.getUniformLocation(prog, 'storlek'), facit.width, facit.width); gl.uniform2f(gl.getUniformLocation(prog, 'mitt'), 0, 0); gl.uniform1f(gl.getUniformLocation(prog, 'skala'), facit.width / 2 / R);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// ---- Finger och knappar ----
+let drar = false;
+const fran = e => { const b = plan.getBoundingClientRect(); return { x: (2 * (e.clientX - b.left) / b.width - 1) * R, y: (1 - 2 * (e.clientY - b.top) / b.height) * R }; };
+function peka(e, ny) {
+  const p = fran(e), s = Math.min(1, 1.99 / (langd(p) || 1)), q = { x: p.x * s, y: p.y * s };
+  if (lage) {                                   // tryck på en ruta för att räkna ut just den
+    const k = rutaVid(p);
+    if (!svar[k] && !aktiva.some(a => a.k === k)) starta(k, ny ? LUGN_FART : 12);
+  } else c = q;
+  if (lage === 0) { varv = 0; t = null; kor = false; }                  // en ny pil börjar från början
+  andrad = true;
+}
+plan.addEventListener('pointerdown', e => {
+  plan.setPointerCapture(e.pointerId);
+  drar = true; peka(e, true);
+});
+plan.addEventListener('pointermove', e => { if (drar) peka(e, false); });
+for (const h of ['pointerup', 'pointercancel']) plan.addEventListener(h, () => { drar = false; });
+el('ett').onclick = () => { kor = false; if (lage) nasta(LUGN_FART); else if (t === null) t = 0; andrad = true; };
+el('kor').onclick = () => { kor = !kor; andrad = true; };
+el('om').onclick = () => { varv = 0; t = null; kor = false; botten = null; nyttNat(); andrad = true; };
+const INFO = [
+  '[Till dig] Som i kapitel 2, men knuffen får peka åt alla håll. Dra i den orange pilen. Ett varv = gånger sig själv, sedan knuffen. Vi börjar alltid i 0, där ringen är. Går den blå ut ur den streckade cirkeln har den flytt, och platsen dit den orange pekar får en färg. Annars blir den svart.',
+  '[Till dig] Varje ruta är en egen knuff. Tomma rutor: ingen har räknat än. Tryck på en ruta, "En ruta till" eller "Kör".',
+  '[Till dig] Samma sak med mindre rutor. Tryck Kör.',
+  '[Till dig] Samma sak igen, med rutor så små att de knappt syns. När alla är klara är hela Mandelbrot målad.'
+];
+document.querySelectorAll('[data-lage]').forEach(k => k.onclick = () => byt(+k.dataset.lage));
+function byt(n) {
+  const forr = lage && klara ? bildN : null;
+  botten = null;
+  if (n > lage && forr) { botten = document.createElement('canvas'); botten.width = botten.height = forr.width; botten.getContext('2d').drawImage(forr, 0, 0); }
+  lage = n; t = null; kor = false;
+  document.querySelectorAll('[data-lage]').forEach(k => k.setAttribute('aria-pressed', +k.dataset.lage === n));
+  el('info').textContent = INFO[n]; nyttNat();
+  andrad = true;
+}
+new ResizeObserver(() => { plan.width = plan.height = Math.round(plan.clientWidth * Math.min(devicePixelRatio || 1, 2)); andrad = true; }).observe(plan);
+el('lagen').hidden = EN_PIL; byt(EN_PIL ? 0 : 1);
+for (const v of [400, 700]) document.fonts.load(v + ' 16px Atkinson').then(() => { andrad = true; });   // rita om när typsnittet har kommit
+requestAnimationFrame(bild);
+</script>
+</body>
+</html>

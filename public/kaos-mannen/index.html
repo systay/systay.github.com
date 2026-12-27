@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Skiss</title>
+<link rel="stylesheet" href="prototyper/typsnitt/typsnitt.css">
+<style>
+  /* Sidans färger. Figurerna har sina egna, i filerna under prototyper/ */
+  :root { --bakgrund: #0b0a14; --text: #dedbea; --svag: #8f8aa8; --linje: #3b3658; --lank: #cfcbe0; }
+  * { box-sizing: border-box; margin: 0; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { background: var(--bakgrund); color: var(--text); font: 21px/1.6 Atkinson, system-ui, sans-serif; }
+  iframe { display: block; width: 100%; border: 0; margin: 24px 0; }
+  #k0 iframe { height: 92vh; height: 92svh; margin: 0; }
+  section { max-width: 1120px; margin: 0 auto; padding: 130px 0 30px; }
+  #k0 { max-width: none; padding: 0; }
+  #k0 .din { margin-top: 26px; }
+  h2, section > p, .saknas { width: min(640px, 100% - 40px); margin: 0 auto 20px; }
+  h2 { font-size: 44px; line-height: 1.1; letter-spacing: -.01em; margin-bottom: 28px; }
+  h2 span { color: var(--svag); font-weight: 400; margin-right: 8px; }
+  .din { color: var(--svag); border-left: 3px solid var(--linje); padding-left: 14px; }
+  .saknas { color: var(--svag); border: 2px dashed var(--linje); border-radius: 12px; padding: 60px 30px; text-align: center; margin: 34px auto; }
+  nav { position: fixed; left: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }
+  #matare { width: 56px; height: 56px; margin-bottom: 8px; }
+  nav a { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; font-size: 14px; color: var(--svag); text-decoration: none; }
+  nav a:hover { color: var(--text); }
+  nav a[aria-current] { background: var(--lank); color: var(--bakgrund); font-weight: 700; }
+  nav a:focus-visible { outline: 2px solid var(--text); }
+  @media (max-width: 1220px) { nav { display: none; } }
+  @media (pointer: coarse) {               /* på telefon: en fri kant till höger att rulla med, eftersom fingret drar i figurerna */
+    iframe { width: calc(100% - 48px); }
+    #k0 iframe { height: 80vh; height: 80svh; }
+  }
+</style>
+</head>
+<body>
+<nav aria-label="Kapitel"><canvas id="matare" width="112" height="112" aria-hidden="true"></canvas><a href="#k0" aria-label="Början" title="Början">0</a><a href="#k1" aria-label="Knuffa och sträck" title="Knuffa och sträck">1</a><a href="#k2" aria-label="Samma sak igen" title="Samma sak igen">2</a><a href="#k3" aria-label="Pilen vrider sig" title="Pilen vrider sig">3</a><a href="#k4" aria-label="Samma regler på hela ytan" title="Samma regler på hela ytan">4</a><a href="#k5" aria-label="Roten ur −1" title="Roten ur −1">5</a><a href="#k6" aria-label="En pil i taget" title="En pil i taget">6</a><a href="#k7" aria-label="Alla pilar på en gång" title="Alla pilar på en gång">7</a></nav>
+
+<section id="k0">
+  <iframe src="prototyper/prick.html#hook" title="Figur: en prick som hoppar i mönster när man drar"></iframe>
+  <p class="din">[DIN TEXT: meningen som väcker frågan]</p>
+</section>
+
+<section id="k1">
+  <h2><span>1</span> Knuffa och sträck</h2>
+  <p class="din">[DIN TEXT: vad negativa tal är: samma pilar, åt andra hållet]</p>
+  <iframe src="prototyper/tallinje.html" title="Figur: Knuffa och sträck" style="height: 690px" loading="lazy"></iframe>
+</section>
+
+<section id="k2">
+  <h2><span>2</span> Samma sak igen</h2>
+  <p class="din">[DIN TEXT: regeln: börja i 0. Gånger sig själv, plus knuffen. Gör om]</p>
+  <p class="din">[DIN TEXT: orden "kvar" och "flyr"]</p>
+  <iframe src="prototyper/linjen.html" title="Figur: Samma sak igen" style="height: 900px" loading="lazy"></iframe>
+  <p class="din">[DIN TEXT: varje plats på linjen är en fråga]</p>
+</section>
+
+<section id="k3">
+  <h2><span>3</span> Pilen vrider sig</h2>
+  <p class="din">[DIN TEXT: varför lämna linjen? Vad är ett halvt "vänd om"?]</p>
+  <iframe src="prototyper/vrid.html" title="Figur: Pilen vrider sig" style="height: 860px" loading="lazy"></iframe>
+  <p class="din">[DIN TEXT: i är ett namn som vi har valt, inte ett okänt tal]</p>
+  <p class="din">[DIN TEXT: 0,68 + 0,73i är ett enda tal: en adress]</p>
+</section>
+
+<section id="k4">
+  <h2><span>4</span> Samma regler på hela ytan</h2>
+  <p class="din">[DIN TEXT: varje pil är en plats och en instruktion]</p>
+  <iframe src="prototyper/ytan.html" title="Figur: Samma regler på hela ytan" style="height: 880px" loading="lazy"></iframe>
+</section>
+
+<section id="k5">
+  <h2><span>5</span> Roten ur −1</h2>
+  <p class="din">[DIN TEXT: vilken pil gånger sig själv blir −1? På linjen finns ingen, men i figuren ovanför gick det: i · i = −1]</p>
+  <p class="din">[DIN TEXT: kort stopp, ingen ny figur]</p>
+</section>
+
+<section id="k6">
+  <h2><span>6</span> En pil i taget</h2>
+  <p class="din">[DIN TEXT: samma regel som i kapitel 2, men knuffen får peka åt alla håll]</p>
+  <iframe src="prototyper/mala.html" title="Figur: En pil i taget" style="height: 900px" loading="lazy"></iframe>
+</section>
+
+<section id="k7">
+  <h2><span>7</span> Alla pilar på en gång</h2>
+  <p class="din">[DIN TEXT: varje ruta är en egen knuff, och en egen fråga]</p>
+  <iframe src="prototyper/mala.html#rutor" title="Figur: Alla pilar på en gång" style="height: 900px" loading="lazy"></iframe>
+  <p class="din">[DIN TEXT: svaret på frågan från början: det är så här den ser ut, gränsen mellan kvar och flyr. Namnet Mandelbrot]</p>
+  <p class="din">[DIN TEXT: ett kort slut. Vad är fortfarande spännande för dig?]</p>
+</section>
+
+<script>
+// Vägvisaren: markera kapitlet som man läser just nu
+const lankar = [...document.querySelectorAll('nav a')], kapitel = [...document.querySelectorAll('section')];
+function markera() {
+  const botten = scrollY + innerHeight > document.documentElement.scrollHeight - 5;
+  const nu = botten ? kapitel.length - 1 : Math.max(0, kapitel.findLastIndex(k => k.getBoundingClientRect().top < innerHeight * 0.3));
+  lankar.forEach((a, i) => i === nu ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+}
+
+// Den lilla formen: en cirkel när man börjar läsa, som bucklar sig mer och mer på vägen ner.
+const SLUT = { x: -0.12, y: 0.74 };        // formen längst ner på sidan. Sitter ihop hela vägen dit
+const matare = document.getElementById('matare'), mg = matare.getContext('2d'), punkter = mg.createImageData(112, 112);
+let ritad = -1;
+function rulla() {
+  markera();
+  const d = document.documentElement, t = Math.round(200 * Math.min(1, scrollY / Math.max(1, d.scrollHeight - innerHeight))) / 200;
+  if (t === ritad || !matare.offsetWidth) return;
+  ritad = t;
+  for (let k = 0; k < 112 * 112; k++) {
+    let x = ((k % 112 + .5) / 56 - 1) * 1.45, y = (1 - (Math.floor(k / 112) + .5) / 56) * 1.45, n = 0;
+    while (n < 60 && x * x + y * y < 16) { [x, y] = [x * x - y * y + SLUT.x * t, 2 * x * y + SLUT.y * t]; n++; }
+    punkter.data.set([207, 203, 224, n === 60 ? 255 : 0], 4 * k);
+  }
+  mg.putImageData(punkter, 0, 0);
+}
+addEventListener('scroll', rulla, { passive: true }); addEventListener('resize', rulla); rulla();
+</script>
+</body>
+</html>

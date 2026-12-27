@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skiss: samma regler på hela ytan</title>
+<link rel="stylesheet" href="typsnitt/typsnitt.css">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; min-height: 100dvh; background: #0b0a14; color: #cfcbe0; font: 16px/1.4 Atkinson, system-ui, sans-serif;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 14px; }
+  .rad { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; min-height: 46px; }
+  #plan { width: min(94vw, 100vh - 330px, 640px); aspect-ratio: 1; touch-action: none; cursor: grab; border-radius: 12px; background: #14121f; }
+  #tal { font-size: clamp(19px, 3.4vw, 28px); text-align: center; min-height: 1.4em; }
+  .z { color: #4fd8ff; } .p { color: #ffb02e; } .g { color: #7be07b; }
+  button { font: inherit; color: inherit; background: #1d1a2e; border: 1px solid #3b3658; border-radius: 8px; padding: 10px 14px; cursor: pointer; }
+  button[aria-pressed=true] { background: #cfcbe0; color: #0b0a14; }
+  button:focus-visible, #plan:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #info { max-width: 66ch; text-align: center; min-height: 2.8em; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="rad">
+  <button data-lage="plus">1. Plus</button>
+  <button data-lage="ga">2. Gånger</button>
+</div>
+<p id="tal" aria-live="polite"></p>
+<canvas id="plan" tabindex="0" aria-label="Yta med två pilar. Dra i spetsarna, eller använd piltangenterna."></canvas>
+<div class="rad"><button id="visa">Visa hur</button><button id="om">Börja om</button></div>
+<p id="info"></p>
+
+<script>
+// ---- Inställningar att leka med ----
+const Z_FARG = '#4fd8ff', P_FARG = '#ffb02e', G_FARG = '#7be07b';   // samma färger som i kapitel 1
+const R = 4.4;                       // halva bredden på det man ser
+const LANGST = { a: 1.9, b: 2.3 };   // så långa får pilarna bli, så att svaret alltid får plats
+const TID = 3.2;                     // sekunder för "Visa hur"
+const START = {                      // a: den blå pilen, b: den orange eller gröna
+  plus: { a: { x: 1.5, y: 1 }, b: { x: -1, y: 1.5 } },
+  ga: { a: { x: 1, y: 0.5 }, b: { x: 1, y: 2 } }
+};
+
+const el = id => document.getElementById(id);
+const plan = el('plan'), g = plan.getContext('2d');
+let lage = 'plus', a, b, t = 1, spelar = false, drar = null, senast = 'b', andrad = true, forra = 0;   // t: hur mycket av svaret som syns, 0 till 1
+
+const mjuk = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v); };
+const plus = (p, q) => ({ x: p.x + q.x, y: p.y + q.y }), ggr = (p, k) => ({ x: p.x * k, y: p.y * k });
+const kvart = p => ({ x: -p.y, y: p.x });                                       // ett kvarts varv, alltså gånger i
+const gang = (p, q) => plus(ggr(p, q.x), ggr(kvart(p), q.y));                   // q.x steg med p, sedan q.y steg med p vriden ett kvarts varv
+const langd = p => Math.hypot(p.x, p.y);
+const svar = () => lage === 'plus' ? plus(a, b) : gang(a, b);
+const till = p => ({ x: (p.x / R + 1) / 2 * plan.width, y: (1 - p.y / R) / 2 * plan.width });
+
+const nara0 = x => Math.abs(x) < 0.005;
+const skriv = x => (x < -0.005 ? '−' : '') + String(+Math.abs(x).toFixed(2)).replace('.', ',');
+function koord(p) {
+  const up = (nara0(Math.abs(p.y) - 1) ? '' : skriv(Math.abs(p.y))) + 'i';
+  if (nara0(p.y)) return skriv(p.x);
+  if (nara0(p.x)) return (p.y < 0 ? '−' : '') + up;
+  return skriv(p.x) + (p.y < 0 ? ' − ' : ' + ') + up;
+}
+const parentes = s => / |−/.test(s) ? `(${s})` : s;
+
+// ---- Rita ----
+function pil(p, q, f, tjock = 5) {
+  const e = plan.width / 640, u = till(p), v = till(q), l = Math.hypot(v.x - u.x, v.y - u.y); if (l < 2 * e) return;
+  const x = (v.x - u.x) / l, y = (v.y - u.y) / l, h = Math.min(3.2 * tjock * e, l * 0.7);
+  g.strokeStyle = g.fillStyle = f; g.lineWidth = tjock * e;
+  g.beginPath(); g.moveTo(u.x, u.y); g.lineTo(v.x - x * h * 0.8, v.y - y * h * 0.8); g.stroke();
+  g.beginPath(); g.moveTo(v.x, v.y); g.lineTo(v.x - x * h - y * h * 0.52, v.y - y * h + x * h * 0.52); g.lineTo(v.x - x * h + y * h * 0.52, v.y - y * h - x * h * 0.52); g.fill();
+}
+function skylt(p, riktning, txt, f) {                // text bredvid p, bortåt i riktningen
+  const e = plan.width / 640, B = plan.width, l = langd(riktning) || 1, s = till(p);
+  g.font = `700 ${19 * e}px Atkinson, system-ui`; g.textAlign = 'center';
+  const w = g.measureText(txt).width + 10 * e, x = Math.min(B - w / 2, Math.max(w / 2, s.x + riktning.x / l * (w / 2 + 9 * e))), y = Math.min(B - 14 * e, Math.max(14 * e, s.y - riktning.y / l * 24 * e));
+  g.fillStyle = '#14121fd0'; g.fillRect(x - w / 2, y - 13 * e, w, 26 * e); g.fillStyle = f; g.fillText(txt, x, y + 7 * e);
+}
+function prickad(p, q, f) {
+  const e = plan.width / 640, u = till(p), v = till(q);
+  g.setLineDash([4 * e, 5 * e]); g.strokeStyle = f; g.lineWidth = 1.5 * e; g.beginPath(); g.moveTo(u.x, u.y); g.lineTo(v.x, v.y); g.stroke(); g.setLineDash([]);
+}
+function steg(n) { const d = []; for (let i = 0; i < Math.abs(n) - 0.01; i++) d.push((Math.min(i + 1, Math.abs(n)) - i) * Math.sign(n)); return d; }   // 2,5 blir 1, 1, 0,5
+
+const NOLL = { x: 0, y: 0 };
+function rita() {
+  const B = plan.width, e = B / 640, o = till(NOLL), s = svar();
+  g.clearRect(0, 0, B, B); g.lineCap = 'butt'; g.textAlign = 'center';
+  for (let i = -4; i <= 4; i++) {                    // rutnät: en ruta är ett steg
+    const p = till({ x: i, y: i }); g.strokeStyle = i ? '#ffffff12' : '#8f8aa8'; g.lineWidth = (i ? 1 : 1.5) * e;
+    g.beginPath(); g.moveTo(p.x, 0); g.lineTo(p.x, B); g.moveTo(0, p.y); g.lineTo(B, p.y); g.stroke();
+    if (i && i % 2 === 0) { g.fillStyle = '#8f8aa8'; g.font = `${14 * e}px Atkinson, system-ui`; g.fillText(skriv(i), p.x, o.y + 18 * e); g.fillText(skriv(i) + 'i', o.x - 17 * e, p.y + 5 * e); }
+  }
+  if (lage === 'plus') {
+    pil(NOLL, a, Z_FARG); pil(a, s, P_FARG);
+    skylt(ggr(a, 0.5), a.x >= 0 ? { x: a.y, y: -a.x } : { x: -a.y, y: a.x }, koord(a), Z_FARG);
+    skylt(plus(a, ggr(b, 0.5)), b.y >= 0 ? { x: b.y, y: -b.x } : { x: -b.y, y: b.x }, '+ ' + parentes(koord(b)), P_FARG);
+  } else {
+    prickad(NOLL, { x: b.x, y: 0 }, G_FARG); prickad({ x: b.x, y: 0 }, b, G_FARG);     // så många steg åt sidan, så många upp
+    pil(NOLL, b, G_FARG); skylt(b, b, '· ' + parentes(koord(b)), G_FARG);
+    const vag = [...steg(b.x).map(k => ggr(a, k)), ...steg(b.y).map(k => ggr(kvart(a), k))];
+    let p = NOLL, kvar = mjuk(t) * vag.length; if (t >= 1) kvar = vag.length;
+    vag.forEach((v, i) => { const k = Math.min(1, kvar - i); if (k > 0) { pil(p, plus(p, ggr(v, k)), i ? '#4fd8ffb0' : Z_FARG, 5); p = plus(p, v); } });
+    pil(NOLL, a, Z_FARG, 7); skylt(a, { x: a.y, y: -a.x }, koord(a), Z_FARG);
+  }
+  if (t >= 1) {                                      // svaret: vit prick, som i kapitel 1
+    prickad(NOLL, s, '#ffffffa0');
+    const p = till(s); g.beginPath(); g.arc(p.x, p.y, 8 * e, 0, 7); g.fillStyle = '#fff'; g.fill();
+    skylt(s, s, koord(s), '#fff');
+  }
+  g.beginPath(); g.arc(o.x, o.y, 4.5 * e, 0, 7); g.fillStyle = '#cfcbe0'; g.fill();
+}
+function text() {
+  const A = `<span class="z">`, f = lage === 'plus' ? 'p' : 'g', S = `<span class="${f}">`, klar = t >= 1;
+  el('tal').innerHTML = `<span>${A}${lage === 'ga' && / /.test(koord(a)) ? parentes(koord(a)) : koord(a)}</span> ${S}${lage === 'plus' ? '+' : '·'} ${parentes(koord(b))}</span>${klar ? ' = ' + koord(svar()) : ''}</span>`;
+}
+function bild(tid) {
+  const dt = Math.min((tid - forra) / 1000, 0.05); forra = tid;
+  if (spelar) { t = Math.min(1, t + dt / TID); if (t >= 1) spelar = false; andrad = true; }
+  if (andrad) { andrad = false; rita(); text(); }
+  requestAnimationFrame(bild);
+}
+
+// ---- Fingret ----
+function lagom(p, n) {                                  // jämna tal, så att uträkningen stämmer på pricken
+  const l = langd(p), k = Math.min(1, LANGST[n] / (l || 1)), jamn = v => k < 1 ? Math.trunc(v * k * 10 + 1e-9) / 10 : Math.round(v * 10) / 10;
+  return { x: jamn(p.x), y: jamn(p.y) };
+}
+const spets = n => n === 'a' ? a : lage === 'plus' ? plus(a, b) : b;
+function satt(n, p) { p = lagom(n === 'b' && lage === 'plus' ? plus(p, ggr(a, -1)) : p, n); if (n === 'a') a = p; else b = p; senast = n; spelar = false; t = 1; andrad = true; }
+const fran = h => { const r = plan.getBoundingClientRect(); return { x: (2 * (h.clientX - r.left) / r.width - 1) * R, y: (1 - 2 * (h.clientY - r.top) / r.height) * R }; };
+plan.addEventListener('pointerdown', h => {
+  const p = fran(h), d = n => langd(plus(p, ggr(spets(n), -1)));
+  drar = d('a') < d('b') ? 'a' : 'b'; plan.setPointerCapture(h.pointerId);
+  if (d(drar) > 1.2) drar = null; else satt(drar, p);       // bara spetsarna går att ta i
+});
+plan.addEventListener('pointermove', h => { if (drar) satt(drar, fran(h)); });
+for (const n of ['pointerup', 'pointercancel']) plan.addEventListener(n, () => { drar = null; });
+plan.addEventListener('keydown', h => {
+  const s = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[h.key]; if (!s) return;
+  h.preventDefault(); const p = spets(senast);
+  satt(senast, plus(p, { x: s[0] * 0.1, y: s[1] * 0.1 }));
+});
+
+// ---- Knappar ----
+const INFO = {
+  plus: '[Till dig] Som i kapitel 1: den orange pilen börjar där den blå slutar. Dra i spetsarna.',
+  ga: '[Till dig] Den gröna säger hur många steg: så många åt sidan, så många upp. Varje steg är en blå pil. Stegen uppåt är gånger i, så där är den blå vriden ett kvarts varv.'
+};
+function byt(n) {
+  lage = n; ({ a, b } = START[n]); t = 1; spelar = false; senast = 'b'; andrad = true;
+  document.querySelectorAll('[data-lage]').forEach(k => k.setAttribute('aria-pressed', k.dataset.lage === n));
+  el('visa').hidden = n === 'plus'; el('info').textContent = INFO[n];
+}
+document.querySelectorAll('[data-lage]').forEach(k => k.onclick = () => byt(k.dataset.lage));
+el('visa').onclick = () => { t = 0; spelar = true; andrad = true; };
+el('om').onclick = () => byt(lage);
+new ResizeObserver(() => { plan.width = plan.height = Math.round(plan.clientWidth * Math.min(devicePixelRatio || 1, 2)); andrad = true; }).observe(plan);
+byt('plus');
+for (const v of [400, 700]) document.fonts.load(v + ' 16px Atkinson').then(() => { andrad = true; });   // rita om när typsnittet har kommit
+requestAnimationFrame(bild);
+</script>
+</body>
+</html>

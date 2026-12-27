@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skiss: pilen vrider sig</title>
+<link rel="stylesheet" href="typsnitt/typsnitt.css">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; min-height: 100dvh; background: #0b0a14; color: #cfcbe0; font: 16px/1.4 Atkinson, system-ui, sans-serif;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 14px; }
+  .rad { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; min-height: 46px; }
+  #plan { width: min(94vw, 100vh - 300px, 640px); aspect-ratio: 1; touch-action: none; cursor: grab; border-radius: 12px; background: #14121f; }
+  #tal { font-size: 32px; font-variant-numeric: tabular-nums; min-height: 1.4em; }
+  .z { color: #4fd8ff; } .g { color: #7be07b; }
+  button { font: inherit; color: inherit; background: #1d1a2e; border: 1px solid #3b3658; border-radius: 8px; padding: 10px 14px; cursor: pointer; }
+  button:focus-visible, #plan:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #info { max-width: 66ch; text-align: center; min-height: 2.8em; }
+</style>
+</head>
+<body>
+<p id="tal" aria-live="polite"></p>
+<canvas id="plan" tabindex="0" aria-label="En pil från 0. Dra i spetsen för att vrida den, eller använd piltangenterna."></canvas>
+<div class="rad">
+  <button id="kvart">Ett kvarts varv</button><button id="halvt">Ett halvt varv</button>
+  <button id="om">Börja om</button>
+</div>
+<p id="info"></p>
+
+<script>
+// ---- Inställningar att leka med ----
+const Z_FARG = '#4fd8ff', G_FARG = '#7be07b';
+const R = 2.3;                       // halva bredden på det man ser
+const TID = 1.1;                     // sekunder för en vridning
+
+const el = id => document.getElementById(id);
+const plan = el('plan'), g = plan.getContext('2d');
+const VARV = 2 * Math.PI;
+let v = 0, l = 1;     // pilens vinkel och längd
+let ror = null;                      // { fran, till, t } medan pilen vrids av en knapp
+let ekv = '', drar = false, andrad = true, forra = 0;
+
+const mjuk = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+const till = (x, y) => [(x / R + 1) / 2 * plan.width, (1 - y / R) / 2 * plan.width];
+const nara0 = x => Math.abs(x) < 0.005;
+const skriv = x => String(+x.toFixed(2)).replace('.', ',');
+function koord(x, y) {               // 1, i, 0,87 + 0,5i ...
+  const up = (nara0(Math.abs(y) - 1) ? '' : skriv(Math.abs(y))) + 'i';
+  if (nara0(y)) return nara0(x) ? '0' : (x < 0 ? '−' : '') + skriv(Math.abs(x));
+  if (nara0(x)) return (y < 0 ? '−' : '') + up;
+  return (x < 0 ? '−' : '') + skriv(Math.abs(x)) + (y < 0 ? ' − ' : ' + ') + up;
+}
+const talet = () => koord(l * Math.cos(v), l * Math.sin(v));
+
+function pil(x, y, f, e) {
+  const [ax, ay] = till(0, 0), [bx, by] = till(x, y), L = Math.hypot(bx - ax, by - ay); if (L < 2) return;
+  const ux = (bx - ax) / L, uy = (by - ay) / L, h = Math.min(20 * e, L);
+  g.strokeStyle = g.fillStyle = f; g.lineWidth = 5.5 * e;
+  g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx - ux * h * 0.8, by - uy * h * 0.8); g.stroke();
+  g.beginPath(); g.moveTo(bx, by); g.lineTo(bx - ux * h - uy * h * 0.52, by - uy * h + ux * h * 0.52); g.lineTo(bx - ux * h + uy * h * 0.52, by - uy * h - ux * h * 0.52); g.fill();
+}
+function rita() {
+  const b = plan.width, e = b / 640, r = l / R * b / 2, [ox, oy] = till(0, 0);
+  g.clearRect(0, 0, b, b); g.textAlign = 'center';
+  g.strokeStyle = '#8f8aa8'; g.lineWidth = 2 * e; g.beginPath(); g.moveTo(0, oy); g.lineTo(b, oy); g.stroke();   // tallinjen, samma som förut
+  for (let i = -2; i <= 2; i++) {
+    const [x] = till(i, 0); g.beginPath(); g.moveTo(x, oy - 7 * e); g.lineTo(x, oy + 7 * e); g.stroke();
+    g.fillStyle = '#a5a0bd'; g.font = `${17 * e}px Atkinson, system-ui`; g.fillText(i < 0 ? '−' + -i : i, x + (i ? 0 : 13 * e), oy + 27 * e);
+  }
+  g.strokeStyle = '#8f8aa8'; g.lineWidth = 2 * e; g.beginPath(); g.moveTo(ox, 0); g.lineTo(ox, b); g.stroke();   // och en linje uppåt, där stegen heter i
+  for (const [t, y] of [['2i', 2], ['i', 1], ['−i', -1], ['−2i', -2]]) { const [, py] = till(0, y); g.beginPath(); g.moveTo(ox - 7 * e, py); g.lineTo(ox + 7 * e, py); g.stroke(); g.fillText(t, ox - 24 * e, py + 6 * e); }
+  // cirkeln: alla ställen en lika lång pil kan peka på
+  g.strokeStyle = '#ffffff45'; g.lineWidth = 1.5 * e; g.beginPath(); g.arc(ox, oy, r, 0, 7); g.stroke();
+  if (ror) { g.strokeStyle = ror.farg; g.lineWidth = 5 * e; g.beginPath(); g.arc(ox, oy, r, -ror.fran, -v, v > ror.fran); g.stroke(); }
+  // så långt åt sidan och så långt upp: det är koordinaterna
+  { const [x, y] = till(l * Math.cos(v), l * Math.sin(v));
+    g.setLineDash([4 * e, 5 * e]); g.strokeStyle = '#4fd8ff90'; g.lineWidth = 1.5 * e; g.beginPath(); g.moveTo(x, oy); g.lineTo(x, y); g.lineTo(ox, y); g.stroke(); g.setLineDash([]); }
+  pil(l * Math.cos(v), l * Math.sin(v), Z_FARG, e);
+  g.beginPath(); g.arc(ox, oy, 5 * e, 0, 7); g.fillStyle = Z_FARG; g.fill();
+  // pilen är sin egen linjal: ett märke vid varje helt steg, och längden mitt på
+  const c = Math.cos(v), n = Math.sin(v);
+  for (let i = 1; i < l - 0.12; i++) {
+    const [x, y] = till(i * c, i * n); g.strokeStyle = '#0b0a14'; g.lineWidth = 3 * e;
+    g.beginPath(); g.moveTo(x - n * 7 * e, y - c * 7 * e); g.lineTo(x + n * 7 * e, y + c * 7 * e); g.stroke();
+  }
+  // etiketten ligger alltid bredvid pilen, på undersidan, så att den aldrig täcker pilen eller skyltarna
+  g.font = `600 ${17 * e}px Atkinson, system-ui`; const txt = 'längd ' + skriv(l), w = g.measureText(txt).width + 12 * e, sida = c < -0.001 ? -1 : 1;
+  const px = n * sida, py = -c * sida, ut = Math.abs(px) * w / 2 + Math.abs(py) * 12 * e + 9 * e, [mx, my] = till(l / 2 * c, l / 2 * n), tx = mx + px * ut, ty = my - py * ut;
+  g.fillStyle = '#14121fd0'; g.fillRect(tx - w / 2, ty - 12 * e, w, 24 * e); g.fillStyle = '#fff'; g.fillText(txt, tx, ty + 6 * e);
+  // koordinaterna står vid spetsen, utanför pilen
+  g.font = `700 ${23 * e}px Atkinson, system-ui`; const t = talet(), tw = g.measureText(t).width + 14 * e, [sx, sy] = till(l * c, l * n);
+  const kx = Math.min(b - tw / 2, Math.max(tw / 2, sx + c * (tw / 2 + 8 * e))), ky = Math.min(b - 16 * e, Math.max(16 * e, sy - (Math.abs(n) < 0.35 ? (n < -0.001 ? -1 : 1) * 24 * e : n * 26 * e)));
+  g.fillStyle = '#14121fd0'; g.fillRect(kx - tw / 2, ky - 15 * e, tw, 30 * e); g.fillStyle = Z_FARG; g.fillText(t, kx, ky + 8 * e);
+}
+
+function bild(tid) {
+  const dt = Math.min((tid - forra) / 1000, 0.05); forra = tid;
+  if (ror) {
+    ror.t += dt / TID; v = ror.fran + (ror.till - ror.fran) * mjuk(ror.t); andrad = true;
+    if (ror.t >= 1) klar();
+  }
+  if (andrad) { andrad = false; rita(); el('tal').innerHTML = ekv; }
+  requestAnimationFrame(bild);
+}
+function klar() {
+  if (!ror) return;
+  const r = ror; ror = null; v = r.till;
+  const inom = q => / |^−/.test(q) ? `(${q})` : q;
+  ekv = `<span class="z">${/ /.test(r.start) ? inom(r.start) : r.start}</span> · <span class="g">${inom(r.gang)}</span> = ${talet()}`;
+  andrad = true;
+}
+function vrid(dv, gang) {
+  klar(); const start = talet();
+  ror = { fran: v, till: v + dv, t: 0, farg: G_FARG, gang, start }; ekv = ''; andrad = true;
+}
+
+// ---- Fingret ----
+function peka(e) {
+  const b = plan.getBoundingClientRect(), x = (2 * (e.clientX - b.left) / b.width - 1) * R, y = (1 - 2 * (e.clientY - b.top) / b.height) * R;
+  if (Math.hypot(x, y) < 0.08) return;
+  ekv = '';
+  let p = [x, y]; const h = p.map(t => Math.round(t)); if (Math.hypot(h[0] - x, h[1] - y) < 0.1 && (h[0] || h[1])) p = h;   // fastnar lätt vid hela steg
+  v = Math.atan2(p[1], p[0]); l = Math.min(2.1, Math.hypot(...p));
+  if (Math.abs(l - 1) < 0.1) l = 1;                                                          // och vid längden 1, så att det är lätt att bara vrida
+  const q = Math.round(v / (VARV / 4)) * VARV / 4; if (Math.abs(v - q) * l < 0.07) v = q;
+  andrad = true;
+}
+plan.addEventListener('pointerdown', e => { plan.setPointerCapture(e.pointerId); klar(); drar = true; peka(e); });
+plan.addEventListener('pointermove', e => { if (drar) peka(e); });
+for (const h of ['pointerup', 'pointercancel']) plan.addEventListener(h, () => { drar = false; });
+plan.addEventListener('keydown', e => {
+  const s = { ArrowLeft: 1, ArrowUp: 1, ArrowRight: -1, ArrowDown: -1 }[e.key]; if (!s) return;
+  e.preventDefault(); klar(); v = Math.round(v / (VARV / 24) + s) * VARV / 24; ekv = ''; andrad = true;
+});
+
+el('kvart').onclick = () => vrid(VARV / 4, 'i');
+el('halvt').onclick = () => vrid(VARV / 2, '−1');
+el('om').onclick = () => { ror = null; v = 0; l = 1; ekv = ''; andrad = true; };
+el('info').textContent = '[Till dig] Dra i pilspetsen. På linjen är talet och längden samma sak. Så fort pilen lämnar linjen får talet en del med i: så långt upp. Tryck på ett kvarts varv två gånger och jämför med ett halvt varv. Längden ändras inte.';
+new ResizeObserver(() => { plan.width = plan.height = Math.round(plan.clientWidth * Math.min(devicePixelRatio || 1, 2)); andrad = true; }).observe(plan);
+for (const v of [400, 700]) document.fonts.load(v + ' 16px Atkinson').then(() => { andrad = true; });   // rita om när typsnittet har kommit
+requestAnimationFrame(bild);
+</script>
+</body>
+</html>
