@@ -18,6 +18,8 @@
   button:focus-visible, #linje:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   #info { max-width: 66ch; text-align: center; min-height: 2.8em; }
   [hidden] { display: none; }
+  .tips { font-size: 15px; color: #a5a0bd; }                     /* bara där det brukar finnas ett tangentbord */
+  @media (hover: none), (pointer: coarse) { .tips { display: none; } }
 </style>
 </head>
 <body>
@@ -28,6 +30,7 @@
 </div>
 <p id="tal" aria-live="polite"></p>
 <canvas id="linje" tabindex="0" aria-label="Tallinje med pilar. Dra i spetsarna, eller använd piltangenterna."></canvas>
+<p class="tips">Klicka på en pilspets, sedan funkar ← → också.</p>
 <div class="rad">
   <button id="ner">− 1</button><button id="upp">+ 1</button>
   <button id="vand">gånger −1</button>

@@ -18,12 +18,15 @@
   button:disabled { opacity: .4; cursor: default; }
   button:focus-visible, #linje:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   #info { max-width: 66ch; text-align: center; min-height: 2.8em; }
+  .tips { font-size: 15px; color: #a5a0bd; }                     /* bara där det brukar finnas ett tangentbord */
+  @media (hover: none), (pointer: coarse) { .tips { display: none; } }
 </style>
 </head>
 <body>
 <p id="tal"></p>
 <p id="svar" aria-live="polite"></p>
 <canvas id="linje" tabindex="0" aria-label="En tallinje. Dra i den översta, orange pilens spets, eller använd piltangenterna."></canvas>
+<p class="tips">Klicka i figuren, sedan funkar ← → också.</p>
 <div class="rad">
   <button id="ett">Ett varv</button><button id="kor">Kör</button><button id="resten">Räkna ut resten</button><button id="om">Börja om</button>
 </div>

@@ -24,12 +24,14 @@
   button { font: inherit; color: inherit; background: #1d1a2e; border: 1px solid #3b3658; border-radius: 8px; padding: 10px 14px; cursor: pointer; }
   button[aria-pressed=true] { background: #cfcbe0; color: #0b0a14; }
   button:disabled { opacity: .4; cursor: default; }
-  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  button:focus-visible, #plan:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   #info { max-width: 66ch; text-align: center; min-height: 2.8em; }
   [hidden] { display: none !important; }
   @media (orientation: portrait), (max-width: 820px) {
     #mitten { flex-direction: column; align-items: center; } #plan { width: min(94vw, 52vh); } #sida { width: min(94vw, 360px); font-size: 14px; }
   }
+  .tips { font-size: 15px; color: #a5a0bd; }                     /* bara där det brukar finnas ett tangentbord */
+  @media (hover: none), (pointer: coarse) { .tips { display: none; } }
 </style>
 </head>
 <body>
@@ -39,12 +41,13 @@
   <button data-lage="3">3. Ännu fler</button>
 </div>
 <div id="mitten">
-  <canvas id="plan" aria-label="Yta med en orange pil som går att dra, och en blå pil som börjar i 0."></canvas>
+  <canvas id="plan" tabindex="0" aria-label="Yta med en orange pil som går att dra, och en blå pil som börjar i 0."></canvas>
   <div id="sida">
     <table><thead><tr><th>varv</th><th>gånger sig själv</th><th class="c">+ knuff</th><th>längd</th></tr></thead><tbody id="rader"></tbody></table>
     <p id="svar"><i id="farg"></i><span id="ord"></span></p>
   </div>
 </div>
+<p class="tips" id=tips>Klicka i figuren, sedan funkar ← ↑ ↓ → också.</p>
 <div class="rad">
   <button id="ett">Ett varv</button><button id="kor">Kör</button><button id="om">Börja om</button>
 </div>
@@ -183,6 +186,7 @@ function rita() {
   g.beginPath(); h.map(till).forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.strokeStyle = '#4fd8ff70'; g.lineWidth = 1.5 * e; g.stroke();
   for (const p of h.map(till)) { g.beginPath(); g.arc(p.x, p.y, 4 * e, 0, 7); g.fillStyle = Z_FARG; g.fill(); }
   pil(g, o, s, C_FARG, e);
+  skyltC(s, o, e, b);
   if (t !== null && t > 0.55 && varv) { const k = kvadrat(z); pil(g, till(k), till(plus(k, c)), C_FARG, e); }   // samma knuff, nu vid den blå pilens spets
   pil(g, o, till(t === null ? z : under(z, t, c)), Z_FARG, e);
   // ringen i spetsen är knuffens handtag. När svaret är klart får platsen sin färg
@@ -234,6 +238,17 @@ function tabell() {
   el('ord').textContent = ute ? `Längre bort än 2 efter ${h.length - 1} varv. Flydde.` : `Kvar efter ${MAX_VARV} varv.`;
   el('ett').disabled = el('kor').disabled = slut();
   el('kor').textContent = kor ? 'Pausa' : 'Kör';
+}
+const kortTal = v => String(+Math.abs(v).toFixed(2)).replace('.', ',');
+function kort(p) {                       // 0,5 − i i stället för 0,50 − 1,00i
+  const x = (p.x < 0 ? '−' : '') + kortTal(p.x), y = (Math.abs(p.y) === 1 ? '' : kortTal(p.y)) + 'i';
+  return !p.y ? x : !p.x ? (p.y < 0 ? '−' : '') + y : x + (p.y < 0 ? ' − ' : ' + ') + y;
+}
+function skyltC(s, o, e, b) {            // knuffens siffror, precis utanför spetsen
+  const txt = kort(c), dx = s.x - o.x, dy = s.y - o.y, l = Math.hypot(dx, dy) || 1;
+  g.font = `700 ${19 * e}px Atkinson, system-ui`; g.textAlign = 'center';
+  const w = g.measureText(txt).width + 10 * e, x = Math.min(b - w / 2, Math.max(w / 2, s.x + dx / l * (w / 2 + 18 * e))), y = Math.min(b - 14 * e, Math.max(14 * e, s.y + (l > 1 ? dy / l : -1) * 32 * e));
+  g.fillStyle = '#14121fd0'; g.fillRect(x - w / 2, y - 13 * e, w, 26 * e); g.fillStyle = C_FARG; g.fillText(txt, x, y + 7 * e);
 }
 const slut = () => varv >= MAX_VARV || (lage === 0 && langd(bana(c, varv).pop()) > 2);
 
@@ -290,15 +305,22 @@ function ritaFacit() {
 }
 
 // ---- Finger och knappar ----
+const STEG = 0.05, MAGNET = 0.08;               // knuffen går i små jämna steg, och fastnar lätt på hela och halva
+function lagom(p, magnet) {
+  const k = Math.min(1, 2 / (langd(p) || 1)), jamn = (v, f) => +(f(+(v / STEG).toFixed(6)) * STEG).toFixed(2);
+  const fast = v => { const h = Math.round(v * 2) / 2; return magnet && Math.abs(v - h) < MAGNET ? h : jamn(v, Math.round); };
+  const q = { x: fast(p.x * k), y: fast(p.y * k) };
+  return langd(q) <= 2 ? q : { x: jamn(p.x * k, Math.trunc), y: jamn(p.y * k, Math.trunc) };
+}
 let drar = false;
 const fran = e => { const b = plan.getBoundingClientRect(); return { x: (2 * (e.clientX - b.left) / b.width - 1) * R, y: (1 - 2 * (e.clientY - b.top) / b.height) * R }; };
+function nyPil(q) { if (q.x === c.x && q.y === c.y) return; c = q; varv = 0; t = null; kor = false; andrad = true; }   // en ny pil börjar från början
 function peka(e, ny) {
-  const p = fran(e), s = Math.min(1, 1.99 / (langd(p) || 1)), q = { x: p.x * s, y: p.y * s };
+  const p = fran(e);
   if (lage) {                                   // tryck på en ruta för att räkna ut just den
     const k = rutaVid(p);
     if (!svar[k] && !aktiva.some(a => a.k === k)) starta(k, ny ? LUGN_FART : 12);
-  } else c = q;
-  if (lage === 0) { varv = 0; t = null; kor = false; }                  // en ny pil börjar från början
+  } else nyPil(lagom(p, true));
   andrad = true;
 }
 plan.addEventListener('pointerdown', e => {
@@ -307,6 +329,10 @@ plan.addEventListener('pointerdown', e => {
 });
 plan.addEventListener('pointermove', e => { if (drar) peka(e, false); });
 for (const h of ['pointerup', 'pointercancel']) plan.addEventListener(h, () => { drar = false; });
+plan.addEventListener('keydown', e => {
+  const s = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]; if (!s || lage) return;
+  e.preventDefault(); nyPil(lagom({ x: c.x + s[0] * STEG, y: c.y + s[1] * STEG }, false));
+});
 el('ett').onclick = () => { kor = false; if (lage) nasta(LUGN_FART); else if (t === null) t = 0; andrad = true; };
 el('kor').onclick = () => { kor = !kor; andrad = true; };
 el('om').onclick = () => { varv = 0; t = null; kor = false; botten = null; nyttNat(); andrad = true; };
@@ -327,7 +353,7 @@ function byt(n) {
   andrad = true;
 }
 new ResizeObserver(() => { plan.width = plan.height = Math.round(plan.clientWidth * Math.min(devicePixelRatio || 1, 2)); andrad = true; }).observe(plan);
-el('lagen').hidden = EN_PIL; byt(EN_PIL ? 0 : 1);
+el('lagen').hidden = EN_PIL; el('tips').hidden = !EN_PIL; if (!EN_PIL) plan.removeAttribute('tabindex'); byt(EN_PIL ? 0 : 1);
 for (const v of [400, 700]) document.fonts.load(v + ' 16px Atkinson').then(() => { andrad = true; });   // rita om när typsnittet har kommit
 requestAnimationFrame(bild);
 </script>

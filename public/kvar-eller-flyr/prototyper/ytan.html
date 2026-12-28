@@ -18,6 +18,8 @@
   button:focus-visible, #plan:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   #info { max-width: 66ch; text-align: center; min-height: 2.8em; }
   [hidden] { display: none; }
+  .tips { font-size: 15px; color: #a5a0bd; }                     /* bara där det brukar finnas ett tangentbord */
+  @media (hover: none), (pointer: coarse) { .tips { display: none; } }
 </style>
 </head>
 <body>
@@ -27,6 +29,7 @@
 </div>
 <p id="tal" aria-live="polite"></p>
 <canvas id="plan" tabindex="0" aria-label="Yta med två pilar. Dra i spetsarna, eller använd piltangenterna."></canvas>
+<p class="tips">Klicka på en pilspets, sedan funkar ← ↑ ↓ → också.</p>
 <div class="rad"><button id="visa">Visa hur</button><button id="om">Börja om</button></div>
 <p id="info"></p>
 
@@ -35,6 +38,7 @@
 const Z_FARG = '#4fd8ff', P_FARG = '#ffb02e', G_FARG = '#7be07b';   // samma färger som i kapitel 1
 const R = 4.4;                       // halva bredden på det man ser
 const LANGST = { a: 1.9, b: 2.3 };   // så långa får pilarna bli, så att svaret alltid får plats
+const MAGNET = 0.2;                  // så nära ett helt steg fastnar man, som i kapitel 1
 const TID = 3.2;                     // sekunder för "Visa hur"
 const START = {                      // a: den blå pilen, b: den orange eller gröna
   plus: { a: { x: 1.5, y: 1 }, b: { x: -1, y: 1.5 } },
@@ -98,16 +102,17 @@ function rita() {
     skylt(plus(a, ggr(b, 0.5)), b.y >= 0 ? { x: b.y, y: -b.x } : { x: -b.y, y: b.x }, '+ ' + parentes(koord(b)), P_FARG);
   } else {
     prickad(NOLL, { x: b.x, y: 0 }, G_FARG); prickad({ x: b.x, y: 0 }, b, G_FARG);     // så många steg åt sidan, så många upp
-    pil(NOLL, b, G_FARG); skylt(b, b, '· ' + parentes(koord(b)), G_FARG);
     const vag = [...steg(b.x).map(k => ggr(a, k)), ...steg(b.y).map(k => ggr(kvart(a), k))];
     let p = NOLL, kvar = mjuk(t) * vag.length; if (t >= 1) kvar = vag.length;
     vag.forEach((v, i) => { const k = Math.min(1, kvar - i); if (k > 0) { pil(p, plus(p, ggr(v, k)), i ? '#4fd8ffb0' : Z_FARG, 5); p = plus(p, v); } });
-    pil(NOLL, a, Z_FARG, 7); skylt(a, { x: a.y, y: -a.x }, koord(a), Z_FARG);
+    pil(NOLL, a, Z_FARG, 9); pil(NOLL, b, G_FARG, 4);              // grön är smal och ligger överst, så att båda syns även när de pekar likadant
+    skylt(a, { x: a.y, y: -a.x }, koord(a), Z_FARG); skylt(b, b, '· ' + parentes(koord(b)), G_FARG);
   }
   if (t >= 1) {                                      // svaret: vit prick, som i kapitel 1
     prickad(NOLL, s, '#ffffffa0');
     const p = till(s); g.beginPath(); g.arc(p.x, p.y, 8 * e, 0, 7); g.fillStyle = '#fff'; g.fill();
-    skylt(s, s, koord(s), '#fff');
+    const krock = lage === 'ga' && langd(plus(s, ggr(b, -1))) < 0.5;                     // svaret hamnar vid den gröna spetsen: skriv det på andra sidan
+    skylt(s, krock ? { x: -s.y, y: s.x } : s, koord(s), '#fff');
   }
   g.beginPath(); g.arc(o.x, o.y, 4.5 * e, 0, 7); g.fillStyle = '#cfcbe0'; g.fill();
 }
@@ -123,19 +128,23 @@ function bild(tid) {
 }
 
 // ---- Fingret ----
-function lagom(p, n) {                                  // jämna tal, så att uträkningen stämmer på pricken
+function lagom(p, n, magnet) {                          // jämna tal, så att uträkningen stämmer på pricken
+  if (magnet) {                                         // fastnar lätt på hela steg, åt sidan och uppåt var för sig
+    const f = v => Math.abs(v - Math.round(v)) < MAGNET ? Math.round(v) : Math.round(v * 10) / 10, d = langd(p), kort = ggr(p, Math.min(1, LANGST[n] / (d || 1)));
+    const m = { x: f(kort.x), y: f(kort.y) }; if (langd(m) <= LANGST[n]) return m;
+  }
   const l = langd(p), k = Math.min(1, LANGST[n] / (l || 1)), jamn = v => k < 1 ? Math.trunc(v * k * 10 + 1e-9) / 10 : Math.round(v * 10) / 10;
   return { x: jamn(p.x), y: jamn(p.y) };
 }
 const spets = n => n === 'a' ? a : lage === 'plus' ? plus(a, b) : b;
-function satt(n, p) { p = lagom(n === 'b' && lage === 'plus' ? plus(p, ggr(a, -1)) : p, n); if (n === 'a') a = p; else b = p; senast = n; spelar = false; t = 1; andrad = true; }
+function satt(n, p, magnet) { p = lagom(n === 'b' && lage === 'plus' ? plus(p, ggr(a, -1)) : p, n, magnet); if (n === 'a') a = p; else b = p; senast = n; spelar = false; t = 1; andrad = true; }
 const fran = h => { const r = plan.getBoundingClientRect(); return { x: (2 * (h.clientX - r.left) / r.width - 1) * R, y: (1 - 2 * (h.clientY - r.top) / r.height) * R }; };
 plan.addEventListener('pointerdown', h => {
   const p = fran(h), d = n => langd(plus(p, ggr(spets(n), -1)));
   drar = d('a') < d('b') ? 'a' : 'b'; plan.setPointerCapture(h.pointerId);
-  if (d(drar) > 1.2) drar = null; else satt(drar, p);       // bara spetsarna går att ta i
+  if (d(drar) > 1.2) drar = null; else satt(drar, p, true);       // bara spetsarna går att ta i
 });
-plan.addEventListener('pointermove', h => { if (drar) satt(drar, fran(h)); });
+plan.addEventListener('pointermove', h => { if (drar) satt(drar, fran(h), true); });
 for (const n of ['pointerup', 'pointercancel']) plan.addEventListener(n, () => { drar = null; });
 plan.addEventListener('keydown', h => {
   const s = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[h.key]; if (!s) return;
