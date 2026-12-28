@@ -23,6 +23,15 @@
   h2 span { color: var(--svag); font-weight: 400; margin-right: 8px; }
   .din { color: var(--svag); border-left: 3px solid var(--linje); padding-left: 14px; }
   .saknas { color: var(--svag); border: 2px dashed var(--linje); border-radius: 12px; padding: 60px 30px; text-align: center; margin: 34px auto; }
+  /* Formeln. Samma färger som pilarna: blått = talet, orange = knuffen */
+  .formel { width: fit-content; max-width: calc(100% - 24px); margin: 44px auto; display: grid; grid-template-columns: repeat(5, auto); justify-items: center; align-items: baseline; gap: 4px 16px; font-size: clamp(30px, 8vw, 58px); font-weight: 700; line-height: 1.25; }
+  .formel sub, .formel sup { font-size: .5em; line-height: 0; }
+  .formel small { font-size: clamp(13px, 3.4vw, 18px); font-weight: 400; line-height: 1.3; text-align: center; max-width: 9em; align-self: start; }
+  .formel .start { grid-column: 1 / -1; font-size: .62em; margin-bottom: 14px; }
+  .formel.ord { font-size: clamp(17px, 4.6vw, 28px); }
+  .formel.ord .start { font-size: 1em; margin-bottom: 6px; }
+  .formel.stor { font-size: clamp(38px, 11vw, 88px); }
+  .z { color: #4fd8ff; } .c { color: #ffb02e; }
   nav { position: fixed; left: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }
   #matare { width: 56px; height: 56px; margin-bottom: 8px; }
   nav a { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; font-size: 14px; color: var(--svag); text-decoration: none; }
@@ -54,6 +63,7 @@
   <h2><span>2</span> Samma sak igen</h2>
   <p class="din">[DIN TEXT: regeln: börja i 0. Gånger sig själv, plus knuffen. Gör om]</p>
   <p class="din">[DIN TEXT: orden "kvar" och "flyr"]</p>
+  <div class="formel ord"><span class="start">börja i 0</span><span>nästa tal</span><span>=</span><span class="z">talet · talet</span><span>+</span><span class="c">knuffen</span></div>
   <iframe src="prototyper/linjen.html" title="Figur: Samma sak igen" style="height: 900px" loading="lazy"></iframe>
   <p class="din">[DIN TEXT: varje plats på linjen är en fråga]</p>
 </section>
@@ -80,7 +90,8 @@
 
 <section id="k6">
   <h2><span>6</span> En pil i taget</h2>
-  <p class="din">[DIN TEXT: samma regel som i kapitel 2, men knuffen får peka åt alla håll]</p>
+  <p class="din">[DIN TEXT: samma regel som i kapitel 2, men knuffen får peka åt alla håll. Regeln med bokstäver: z är talet, c är knuffen, och det lilla n:et räknar varven]</p>
+  <div class="formel" role="math" aria-label="z noll är 0. z n plus 1 är z n i kvadrat plus c."><span class="start"><span class="z">z<sub>0</sub></span> = 0</span><span class="z">z<sub>n+1</sub></span><span>=</span><span class="z">z<sub>n</sub><sup>2</sup></span><span>+</span><span class="c">c</span><small>nästa tal</small><small></small><small>talet gånger sig själv</small><small></small><small>knuffen</small></div>
   <iframe src="prototyper/mala.html" title="Figur: En pil i taget" style="height: 900px" loading="lazy"></iframe>
 </section>
 
@@ -88,6 +99,7 @@
   <h2><span>7</span> Alla pilar på en gång</h2>
   <p class="din">[DIN TEXT: varje ruta är en egen knuff, och en egen fråga]</p>
   <iframe src="prototyper/mala.html#rutor" title="Figur: Alla pilar på en gång" style="height: 900px" loading="lazy"></iframe>
+  <div class="formel stor" role="math" aria-label="z noll är 0. z n plus 1 är z n i kvadrat plus c."><span class="start"><span class="z">z<sub>0</sub></span> = 0</span><span class="z">z<sub>n+1</sub></span><span>=</span><span class="z">z<sub>n</sub><sup>2</sup></span><span>+</span><span class="c">c</span></div>
   <p class="din">[DIN TEXT: svaret på frågan från början: det är så här den ser ut, gränsen mellan kvar och flyr. Namnet Mandelbrot]</p>
   <p class="din">[DIN TEXT: ett kort slut. Vad är fortfarande spännande för dig?]</p>
 </section>
